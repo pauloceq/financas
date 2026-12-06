@@ -24,3 +24,6 @@ drop policy if exists "fin_meta_dono" on public.fin_meta;
 create policy "fin_meta_dono" on public.fin_meta for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 drop policy if exists "fin_tx_dono" on public.fin_tx;
 create policy "fin_tx_dono" on public.fin_tx for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Etiquetas nos lançamentos (adicionado depois)
+alter table public.fin_tx add column if not exists g text;
