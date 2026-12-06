@@ -858,8 +858,8 @@ drop policy if exists "fin_tx_dono" on public.fin_tx;
 create policy "fin_tx_dono" on public.fin_tx for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());`;
 function getCfg(){
  try{const c=JSON.parse(localStorage.getItem('finpaulo-config')||'null');if(c&&c.url&&c.chave)return c}catch(e){}
- try{const c=JSON.parse(localStorage.getItem('cafeequeijo-config')||'null');if(c&&c.url&&c.chave)return c}catch(e){}
- return null;
+ // Projeto do Supabase (o mesmo da loja). A chave publishable é pública por natureza: quem protege os dados é o login + RLS.
+ return {url:'https://oggbfkdmbuwadoafnncd.supabase.co',chave:'sb_publishable_CYMr6j-ZMmqsOwMjWA4BIQ_sDL7lBGQ'};
 }
 function gate(html,mount){let g=$('#gate');if(!g){g=document.createElement('div');g.id='gate';g.style.cssText='position:fixed;inset:0;z-index:70;overflow:auto';document.body.appendChild(g)}g.innerHTML=`<div class="gate">${html}</div>`;mount&&mount(g)}
 function ungate(){const g=$('#gate');if(g)g.remove()}
