@@ -634,8 +634,8 @@ const QN=()=>document.documentElement.classList.contains('mob')?3:5;
 // resumo para o widget do celular (lido por uma tarefa agendada; não altera nada)
 function widgetData(){
  const hoje=todayS(),ym=hoje.slice(0,7),L=livre(),m=Mo(ym),ini=addD(hoje,-30),ate=addD(hoje,21),U='https://pauloceq.github.io/financas/';
- const nm=x=>{x=String(x||'').trim();if(x.length<=20)return x;const c=x.slice(0,21).lastIndexOf(' ');return (c>8?x.slice(0,c):x.slice(0,20)).trim()};
- const it=S.tx.filter(t=>t.st===2&&!t.k&&!isX(t)&&t.v>=ini&&t.v<=ate).map(t=>({id:String(t.i).slice(0,16),n:nm(t.n||catN(t)),a:Math.round(t.a*100)/100,t:t.t,v:t.v,url:U+'#lancamentos'}));
+ const nm=x=>{x=String(x||'').split(/;| \+ /)[0].replace(/\s+/g,' ').trim();if(x.length>20){const c=x.slice(0,21).lastIndexOf(' ');x=c>8?x.slice(0,c):x.slice(0,20)}for(let i=0;i<3;i++)x=x.replace(/[\s;:,+–—(-]+$/,'').replace(/\s(o|a|os|as|de|do|da|dos|das|e|no|na|em|para|com)$/i,'');return x.trim()};
+ const it=S.tx.filter(t=>t.st===2&&!t.k&&!isX(t)&&t.a>=1&&t.v>=ini&&t.v<=ate).map(t=>({id:String(t.i).slice(0,16),n:nm(t.n||catN(t)),a:Math.round(t.a*100)/100,t:t.t,v:t.v,url:U+'#lancamentos'}));
  for(const k of S.meta.cards.filter(k=>k.on)){const by={};for(const t of S.tx)if(t.k===k.id&&t.st===2&&t.v>=ini&&t.v<=ate)by[t.v]=(by[t.v]||0)+(t.t===2?t.a:-t.a);for(const v in by)if(by[v]>0)it.push({id:('f'+k.id+v.replace(/-/g,'')).slice(0,16),n:nm('Fatura '+k.n),a:Math.round(by[v]*100)/100,t:2,v,url:U+'#cartoes'})}
  it.sort((a,b)=>a.v.localeCompare(b.v));
  return{at:new Date().toISOString(),livre:{v:Math.round(L.v),fim:L.fim},saldo:Math.round(liquid()),falta:Math.round(sum(S.tx.filter(t=>mk(t)===ym&&t.st===2&&!isX(t)&&t.t===2),t=>t.a)),resultado:Math.round(m.in-m.out),itens:it.slice(0,30)};
