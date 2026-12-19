@@ -437,8 +437,11 @@ async function flush(){
    else if(op.type==='meta'){
     // outro aparelho gravou depois da nossa última leitura? junta as duas versões em vez de sobrescrever
     const cur=await sb.from('fin_meta').select('data,updated_at').eq('user_id',user.id).maybeSingle();if(cur.error)throw cur.error;
-    if(cur.data&&S.metaAt&&cur.data.updated_at&&cur.data.updated_at>S.metaAt&&S.meta0){S.meta=merge3(S.meta0,S.meta,cur.data.data);rebuild();render();toast('Juntei suas mudanças com as do outro aparelho')}
-    const at=new Date().toISOString();r=await sb.from('fin_meta').upsert({user_id:user.id,data:S.meta,updated_at:at});if(r.error)throw r.error;S.metaAt=at;S.meta0=JSON.parse(JSON.stringify(S.meta))}
+    if(cur.data&&S.metaAt&&cur.data.updated_at&&Date.parse(cur.data.updated_at)>Date.parse(S.metaAt)&&S.meta0){S.meta=merge3(S.meta0,S.meta,cur.data.data);rebuild();render();toast('Juntei suas mudanças com as do outro aparelho')}
+    const at=new Date().toISOString();
+    if(cur.data&&cur.data.updated_at){r=await sb.from('fin_meta').update({data:S.meta,updated_at:at}).eq('user_id',user.id).eq('updated_at',cur.data.updated_at).select('updated_at');if(r.error)throw r.error;if(!r.data||!r.data.length){if((op.try=(op.try||0)+1)<4)continue}}   // outro aparelho gravou no meio: lê, junta e tenta de novo
+    else{r=await sb.from('fin_meta').upsert({user_id:user.id,data:S.meta,updated_at:at});if(r.error)throw r.error}
+    S.metaAt=at;S.meta0=JSON.parse(JSON.stringify(S.meta))}
    Q.shift();saveQ();
   }
   if(S.pendente){S.pendente=false;render()}
@@ -592,6 +595,16 @@ function vInicio(){
 }
 function allTags(){const z=new Set();for(const t of S.tx)for(const g of tagsOf(t))z.add(g);return [...z].sort((a,b)=>a.localeCompare(b,'pt-BR'))}
 function limitsTop(ym){const m=Mo(ym),B=S.meta.budgets,L=[];for(const k in B){const[c,s]=k.split('|');const cat=C[c];if(!cat||cat.t!==2||cat.x||!(B[k]>0))continue;const hasSub=Object.keys(B).some(z=>z.startsWith(c+'|'));const g=s?(m.sub[k]||0):(hasSub?(m.sub[c+'|']||0):(m.cat[c]||0));if(g>0)L.push({n:s&&SB[s]?SB[s].n:cat.n,g,l:B[k],p:g/B[k]})}return L.sort((a,b)=>b.p-a.p)}
+// contas fixas que ainda não apareceram em cada mês até a data limite (estimativa)
+function recPrev(ate,soDesp){
+ const hoje=todayS(),out=[];
+ for(const x of recurring()){if(soDesp&&x.t!==2)continue;const r=x.ref;
+  for(let k=hoje.slice(0,7);k<=ate.slice(0,7);k=addM(k,1)){
+   if(S.tx.some(t=>keyOf(t.n||'')===x.key&&(t.v.slice(0,7)===k||(t.k&&t.d.slice(0,7)===k))))continue;
+   const d=k+'-'+pad(Math.min(x.dia,new Date(+k.slice(0,4),+k.slice(5),0).getDate())),v=r.k?dueFor(r.k,d):d;
+   if(v<hoje||v>ate)continue;out.push({n:x.n,v,a:x.v,t:x.t,p:r.k?(K[r.k]&&K[r.k].pay):r.p})}}
+ return out;
+}
 function goalAccs(){return new Set(S.meta.goals.filter(g=>g.t==='guardar'&&g.acc!=null).map(g=>g.acc))}
 function spendIds(){const ga=goalAccs();return new Set(S.meta.accs.filter(a=>a.on&&(a.k==='corrente'||a.k==='beneficio')&&!ga.has(a.id)).map(a=>a.id))}
 function livre(){
@@ -599,12 +612,13 @@ function livre(){
  const ids=spendIds();
  const pend=S.tx.filter(t=>t.st===2&&t.p!=null&&ids.has(t.p)&&t.v<=fim);
  const entra=sum(pend.filter(t=>t.t===1),t=>t.a),contas=sum(pend.filter(t=>t.t===2&&!t.k),t=>t.a),fat=sum(pend.filter(t=>t.k),t=>t.t===2?t.a:-t.a);
+ const fixas=sum(recPrev(fim,true).filter(x=>ids.has(x.p)),x=>x.a);
  // metas: só o que ainda falta guardar neste mês (aportes já feitos para a conta da meta não contam de novo)
  let metas=0;const mdet=[];
  for(const g of S.meta.goals.filter(g=>g.t==='guardar'&&g.ini<=ym&&g.fim>=ym)){const p=goalProg(g);const need=p.mesesRest?p.falta/p.mesesRest:0;const feito=g.acc!=null?sum(S.tx.filter(t=>t.p===g.acc&&t.t===1&&t.st===1&&t.v.slice(0,7)===ym),t=>t.a):0;const f=Math.max(0,need-feito);metas+=f;mdet.push({n:g.n,need,feito,f})}
  const saldo=sum([...ids],i=>S.bal[i]||0),fora=liquid()-saldo;
- const v=saldo+entra-contas-fat-metas,dias=+fim.slice(8)-+hoje.slice(8)+1;
- return{v,dia:v/dias,dias,fim,saldo,fora,entra,contas,fat,metas,mdet};
+ const v=saldo+entra-contas-fat-fixas-metas,dias=+fim.slice(8)-+hoje.slice(8)+1;
+ return{v,dia:v/dias,dias,fim,saldo,fora,entra,contas,fat,fixas,metas,mdet};
 }
 function folego(){const gm=avgM(todayS().slice(0,7),3,x=>x.out);return gm?liquid()/(gm/30):0}
 function reviewItems(){
@@ -623,7 +637,7 @@ function recurring(){
   const last=g.ts.filter(t=>t.v.slice(0,7)<=now).sort((a,b)=>b.v.localeCompare(a.v));const ref=last[0]||g.ts[0];const rec3=last.slice(0,3);
   const dias={};for(const t of g.ts)dias[+t.v.slice(8)]=(dias[+t.v.slice(8)]||0)+1;const dia=+Object.entries(dias).sort((a,b)=>b[1]-a[1])[0][0];
   const cur=g.ts.filter(t=>t.v.slice(0,7)===now||(t.k&&t.d.slice(0,7)===now));const nxt=g.ts.filter(t=>t.v>=todayS()&&t.st===2).sort((a,b)=>a.v.localeCompare(b.v))[0];
-  out.push({key:g.k,ref,n:(ref.n||'').replace(/;.*$/,'').replace(/\s*[–-]\s*(Gasto|Receita) Recorrente.*$/i,'').trim(),t:ref.t,c:ref.c,src:srcN(ref),v:rec3.length?sum(rec3,t=>t.a)/rec3.length:ref.a,dia,cur,nxt,meses:ms.size})}
+  out.push({key:g.k,ref,n:(ref.n||'').replace(/;.*$/,'').replace(/\s*[–-]\s*(Gasto|Receita) Recorrente.*$/i,'').trim(),t:ref.t,c:ref.c,src:srcN(ref),v:ref.a,vm:rec3.length?sum(rec3,t=>t.a)/rec3.length:ref.a,dia,cur,nxt,meses:ms.size})}
  return out.sort((a,b)=>a.dia-b.dia);
 }
 function vDicas(){
@@ -756,8 +770,9 @@ function aFluxo(){
  const hoje=todayS(),ids=new Set(S.meta.accs.filter(a=>a.on&&a.k!=='invest').map(a=>a.id));
  const nx=S.tx.filter(t=>t.st===2&&t.p!=null&&ids.has(t.p)&&t.v<=addD(hoje,30)).sort((a,b)=>a.v.localeCompare(b.v));
  const by={};for(const t of nx){const d=t.v<hoje?hoje:t.v;const k=t.k?'k'+t.k+d:'t'+t.i;(by[d]=by[d]||{});if(t.k){const z=by[d][k]||(by[d][k]={n:'Fatura '+(K[t.k]?K[t.k].n:''),a:0});z.a+=t.t===2?-t.a:t.a}else by[d][k]={n:t.n,a:t.t===1?t.a:-t.a}}
- const proj=n=>{let b=liquid();for(const t of S.tx)if(t.st===2&&t.p!=null&&ids.has(t.p)&&t.v<=addD(hoje,n))b+=t.t===1?t.a:-t.a;return b};
- return aHead('Fluxo de caixa')+`<div class="kpis" style="margin-bottom:14px">${[30,60,90].map(n=>{const v=proj(n);return `<div class="kpi"><span>Saldo em ${n} dias</span><b class="${v<0?'red':''}">${R0(v)}</b><i>${dm(addD(hoje,n))}, com o que já está lançado</i></div>`}).join('')}</div><section class="panel"><p class="lead">Saldo das contas daqui para a frente, somando receitas e contas pendentes e as faturas.</p><div class="fig sm" data-chart="flow"></div></section>
+ const fx=recPrev(addD(hoje,90),false).filter(x=>ids.has(x.p));
+ const proj=n=>{let b=liquid();for(const t of S.tx)if(t.st===2&&t.p!=null&&ids.has(t.p)&&t.v<=addD(hoje,n))b+=t.t===1?t.a:-t.a;for(const x of fx)if(x.v<=addD(hoje,n))b+=x.t===1?x.a:-x.a;return b};
+ return aHead('Fluxo de caixa')+`<div class="kpis" style="margin-bottom:14px">${[30,60,90].map(n=>{const v=proj(n);return `<div class="kpi"><span>Saldo em ${n} dias</span><b class="${v<0?'red':''}">${R0(v)}</b><i>${dm(addD(hoje,n))}, com lançamentos e contas fixas previstas</i></div>`}).join('')}</div><section class="panel"><p class="lead">Saldo das contas daqui para a frente, somando receitas e contas pendentes e as faturas.</p><div class="fig sm" data-chart="flow"></div></section>
  <section class="sec panel"><h2>Próximos 30 dias</h2>${Object.keys(by).sort().map(d=>`<div class="day0"><b>${dLong(d)}</b>${Object.values(by[d]).map(x=>`<div class="kv"><span>${esc(x.n)}</span><b class="${x.a<0?'':'pos'}">${x.a<0?'−':'+'}${R(Math.abs(x.a))}</b></div>`).join('')}</div>`).join('')||'<p class="empty">Nada pendente nos próximos 30 dias.</p>'}</section>`;
 }
 function aCal(){
@@ -803,6 +818,7 @@ const charts={
  flow(el,W,H){
   const hoje=todayS(),ids=new Set(S.meta.accs.filter(a=>a.on&&a.k!=='invest').map(a=>a.id));let b=liquid();
   const ev={};for(const t of S.tx){if(t.st!==2||t.p==null||!ids.has(t.p))continue;const day=t.v<hoje?hoje:t.v;if(day>addD(hoje,90))continue;ev[day]=(ev[day]||0)+(t.t===1?t.a:-t.a)}
+  for(const x of recPrev(addD(hoje,90),false))if(ids.has(x.p))ev[x.v]=(ev[x.v]||0)+(x.t===1?x.a:-x.a);
   const pts=[];for(let i=0;i<=90;i++){const d=addD(hoje,i);b+=ev[d]||0;pts.push([i,b,d])}
   const mx=Math.max(0,...pts.map(p=>p[1])),mn=Math.min(0,...pts.map(p=>p[1])),L=6,Rr=6,T=20,B=24,x=i=>L+i/90*(W-L-Rr),y=v=>T+(mx-v)/((mx-mn)||1)*(H-T-B);
   let s=`<line x1="${L}" x2="${W-Rr}" y1="${y(0)}" y2="${y(0)}" stroke="var(--mut)"/>`;
@@ -821,12 +837,12 @@ const ro=new ResizeObserver(()=>drawCharts());ro.observe($('#main'));
 function vOrc(){
  const ym=S.month,m=Mo(ym),B=S.meta.budgets;
  const rows=[];let tl=0,tg=0;
- let fo=0;const groups=FRENTES.map(f=>{const cs=S.meta.cats.filter(c=>c.f===f&&c.on&&!c.x&&c.t===2);let gl=0,gg=0;const html=cs.map(c=>{const subs=c.s.filter(s=>s.on||m.sub[c.id+'|'+s.id]);const cl=(B[c.id]||0)+sum(subs,s=>B[c.id+'|'+s.id]||0),cg=m.cat[c.id]||0;if(!cl&&!cg)return'';const bg=B[c.id]?cg:sum(subs.filter(s=>B[c.id+'|'+s.id]),s=>m.sub[c.id+'|'+s.id]||0);gl+=cl;gg+=bg;fo+=cg-bg;const avg=avgM(ym,3,x=>x.cat[c.id]||0);
+ let fo=0;const groups=FRENTES.map(f=>{const cs=S.meta.cats.filter(c=>c.f===f&&c.on&&!c.x&&c.t===2);let gl=0,gg=0;const html=cs.map(c=>{const subs=c.s.filter(s=>s.on||m.sub[c.id+'|'+s.id]);const cl=(B[c.id]||0)+sum(subs,s=>B[c.id+'|'+s.id]||0),cg=m.cat[c.id]||0;if(!cl&&!cg)return'';const hasSL=subs.some(s=>B[c.id+'|'+s.id]);const bg=!hasSL?(B[c.id]?cg:0):sum(subs.filter(s=>B[c.id+'|'+s.id]),s=>m.sub[c.id+'|'+s.id]||0)+(B[c.id]?(m.sub[c.id+'|']||0):0);gl+=cl;gg+=bg;fo+=cg-bg;const avg=avgM(ym,3,x=>x.cat[c.id]||0);
   return `<details class="cat"${S.open['o'+c.id]?' open':''} data-act="otog" data-c="${c.id}"><summary><span style="flex:1">${esc(c.n)}</span><span class="tnum nw ${cl&&cg>cl?'red':''}">${R0(cg)} <span class="mut">de ${cl?R0(cl):'—'}</span></span></summary>
    <div class="meter"><i class="${cl&&cg>cl?'over':cg<=cl*.8?'ok':''}" style="width:${cl?Math.min(100,cg/cl*100):0}%"></i></div>
    <p class="mut" style="font-size:14px;margin:0 0 6px">Média dos 3 meses anteriores: ${R0(avg)}</p>
    <table><thead><tr><th>Subcategoria</th><th class="n">Gasto</th><th class="n">Limite/mês</th></tr></thead><tbody>${subs.map(s=>{const k=c.id+'|'+s.id,g=m.sub[k]||0,l=B[k]||0;return `<tr><td>${esc(s.n)}</td><td class="n ${l&&g>l?'red':''}">${R0(g)}</td><td class="n"><input type="text" inputmode="decimal" data-bk="${k}" value="${l?String(l).replace('.',','):''}" placeholder="${Math.round(avgM(ym,3,x=>x.sub[k]||0)/10)*10||''}" style="width:7.5em;text-align:right;min-height:36px;padding:4px 8px" aria-label="Limite ${esc(s.n)}"></td></tr>`}).join('')}
-   ${!subs.length||m.sub[c.id+'|']||B[c.id]?`<tr><td>${subs.length?'Sem subcategoria':'Categoria inteira'}</td><td class="n">${R0(m.sub[c.id+'|']||0)}</td><td class="n"><input type="text" inputmode="decimal" data-bk="${c.id}" value="${B[c.id]?String(B[c.id]).replace('.',','):''}" style="width:7.5em;text-align:right;min-height:36px;padding:4px 8px" aria-label="Limite ${esc(c.n)}"></td></tr>`:''}</tbody></table></details>`}).join('');
+   ${!subs.length||m.sub[c.id+'|']||B[c.id]?`<tr><td>${subs.some(s=>B[c.id+'|'+s.id])?'Sem subcategoria':'Categoria inteira'}</td><td class="n">${R0(subs.some(s=>B[c.id+'|'+s.id])?(m.sub[c.id+'|']||0):cg)}</td><td class="n"><input type="text" inputmode="decimal" data-bk="${c.id}" value="${B[c.id]?String(B[c.id]).replace('.',','):''}" style="width:7.5em;text-align:right;min-height:36px;padding:4px 8px" aria-label="Limite ${esc(c.n)}"></td></tr>`:''}</tbody></table></details>`}).join('');
   tl+=gl;tg+=gg;return html?`<div class="sec" style="margin-top:26px"><h2 style="font-size:20px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span><i style="display:inline-block;width:12px;height:12px;border-radius:2px;background:${FR[f]};margin-right:8px"></i>${f}</span><span class="tnum nw" style="font-size:17px;font-weight:600">${R0(gg)} de ${R0(gl)}</span></h2>${html}</div>`:''}).join('');
  const rec=S.meta.cats.filter(c=>c.t===1&&!c.x&&c.on).flatMap(c=>[[String(c.id),c.n],...c.s.map(s=>[c.id+'|'+s.id,c.n+' › '+s.n])]).filter(([k])=>B[k]);
  return head('Orçamento',mnav())+`
@@ -1050,7 +1066,7 @@ function aAno(){
  const exp=Object.entries(ag.cat).filter(([c])=>(!C[c]||C[c].t===2)&&ag.cat[c]>0).sort((a,b)=>b[1]-a[1]),tot=sum(exp,x=>x[1])||1,mx=Math.max(1,...exp.map(x=>x[1]));
  const fr=FRENTES.map(f=>{let i=0,o=0;for(const k of ms){const z=Mo(k).f[f];if(z){i+=z.in;o+=z.out}}return{f,i,o}}).filter(x=>x.i||x.o);
  return aHead('Ano inteiro',{fr:1})+`<p class="lead0">Para onde foi o dinheiro em ${y}${S.afr?' na frente '+esc(S.afr):''}. Use as setas do mês para trocar de ano.</p>
- <div class="kpis"><div class="kpi"><span>Entrou</span><b class="pos">${R0(ag.in)}</b><i>${R0(ag.in/n)}/mês</i></div><div class="kpi"><span>Saiu</span><b>${R0(ag.out)}</b><i>${R0(ag.out/n)}/mês</i></div><div class="kpi"><span>Sobrou</span><b class="${res<0?'red':'pos'}">${R0(res)}</b><i>${ag.in?pct(res/ag.in)+' do que entrou':'—'}</i></div></div>
+ <div class="kpis"><div class="kpi"><span>Entrou</span><b class="pos">${R0(ag.in)}</b><i>${R0(ag.in/n)}/mês em ${n} ${n>1?'meses':'mês'}</i></div><div class="kpi"><span>Saiu</span><b>${R0(ag.out)}</b><i>${R0(ag.out/n)}/mês em ${n} ${n>1?'meses':'mês'}</i></div><div class="kpi"><span>Sobrou</span><b class="${res<0?'red':'pos'}">${R0(res)}</b><i>${ag.in?pct(res/ag.in)+' do que entrou':'—'}</i></div></div>
  ${S.afr?'':`<section class="sec panel"><h2>Por frente</h2><div class="scroll"><table><thead><tr><th>Frente</th><th class="n">Entrou</th><th class="n">Saiu</th><th class="n">Resultado</th></tr></thead><tbody>${fr.map(x=>`<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${FR[x.f]};margin-right:8px"></i>${x.f}</td><td class="n">${R0(x.i)}</td><td class="n">${R0(x.o)}</td><td class="n ${x.i-x.o<0?'red':'pos'}">${R0(x.i-x.o)}</td></tr>`).join('')}</tbody></table></div></section>`}
  <section class="sec panel"><h2>Para onde foi</h2><p class="lead">Despesas do ano por categoria, com a parte de cada uma no total e a média por mês.</p>${exp.map(([c,v])=>`<div class="hb"><button class="lab" data-act="fcat" data-c="${c}">${esc(C[c]?C[c].n:'Sem categoria')}</button><div class="trk"><div class="fill" style="width:${v/mx*100}%"></div></div><span class="val">${R0(v)} <small class="mut">${pct(v/tot)} · ${R0(v/n)}/mês</small></span></div>`).join('')||'<p class="empty">Sem despesas neste ano.</p>'}</section>
  <section class="sec panel"><h2>Mês a mês</h2><div class="scroll"><table><thead><tr><th>Mês</th><th class="n">Entrou</th><th class="n">Saiu</th><th class="n">Sobrou</th></tr></thead><tbody>${ms.filter(k=>S.M[k]).map(k=>{const a=aggOf([k],S.afr);return `<tr><td>${mL(k)}</td><td class="n">${R0(a.in)}</td><td class="n">${R0(a.out)}</td><td class="n ${a.in-a.out<0?'red':'pos'}">${R0(a.in-a.out)}</td></tr>`}).join('')}</tbody></table></div></section>`;
@@ -1123,9 +1139,12 @@ function buildImport(){
   let st='novo',m=null;
   if(S.tx.some(t=>String(t.i)===iid))st='existe';
   else{const dd=x=>Math.abs((new Date(x)-new Date(r.d))/864e5);
-   const c=pool.filter(t=>!used.has(t.i)&&t.t===ty&&Math.abs(t.a-v)<.01&&(dd(t.d)<=4||(!isK&&dd(t.v)<=4))).sort((x,y)=>dd(x.d)-dd(y.d));
-   if(c.length){m=c[0];used.add(m.i);st=(!isK&&m.st===2)?'baixa':'existe'}}
+   const sim=t=>{const a=new Set(norm(r.n).replace(BANKPRE,'').split(/\W+/).filter(w=>w.length>2)),b=norm(t.n||'').split(/\W+/).filter(w=>w.length>2);return b.filter(w=>a.has(w)).length};
+   const near=t=>Math.min(dd(t.d),!isK?dd(t.v):99);
+   const c=pool.filter(t=>!used.has(t.i)&&t.t===ty&&Math.abs(t.a-v)<.01&&near(t)<=4).sort((x,y)=>(sim(y)-sim(x))||(near(x)-near(y)));
+   if(c.length){const tie=c.length>1&&sim(c[0])===sim(c[1])&&near(c[0])===near(c[1]);m=c[0];used.add(m.i);st=tie?'conferir':(!isK&&m.st===2)?'baixa':'existe'}}
   if(pay&&st==='novo')st='pag';
+  if(!isK&&desp&&st==='novo'&&/fatura|cartao de credito|nu pagamentos|pagamento cartao/i.test(norm(r.n)))st='fat';
   const L=guessCat(r.n,ty);const cat=L?{c:L.c,s:L.s}:{c:semCat(ty),s:null};
   return{j,iid,d:r.d,a:v,t:ty,n:r.n,st,m,c:cat.c,s:cat.s,on:st==='novo'||st==='baixa'};
  });
@@ -1138,8 +1157,8 @@ function vImport(){
  <section class="panel"><h2>Como funciona</h2><p class="lead">O app compara cada linha com o que já está lançado (mesmo valor, até 4 dias de diferença). O que já existe é ignorado; contas pendentes que aparecem no extrato recebem baixa; o resto entra como novo, com a categoria que você costuma usar para aquela descrição. Você confere tudo antes de importar.</p>
  <p class="lead">No Nubank: app › Extrato ou Fatura › Exportar (CSV). No Santander e Mercado Pago: extrato em OFX ou CSV pelo site.</p></section></div>`;
  const it=I.items,cnt=k=>it.filter(x=>x.st===k).length,sel=it.filter(x=>x.on);
- const pill={novo:'<span class="pill ok">novo</span>',baixa:'<span class="pill">dar baixa</span>',existe:'<span class="pill">já lançado</span>',pag:'<span class="pill">pagamento da fatura</span>'};
- return head('Importar extrato')+`<div class="kpis"><div class="kpi"><span>Linhas no arquivo</span><b>${it.length}</b><i>${esc(I.name)} · ${I.fmt}</i></div><div class="kpi"><span>Novos</span><b class="pos">${cnt('novo')}</b><i>vão ser criados</i></div><div class="kpi"><span>Baixas</span><b>${cnt('baixa')}</b><i>pendentes que já saíram</i></div><div class="kpi"><span>Já lançados</span><b>${cnt('existe')+cnt('pag')}</b><i>ficam de fora</i></div></div>
+ const pill={novo:'<span class="pill ok">novo</span>',baixa:'<span class="pill">dar baixa</span>',existe:'<span class="pill">já lançado</span>',pag:'<span class="pill">pagamento da fatura</span>',conferir:'<span class="pill late">conferir: há outro igual</span>',fat:'<span class="pill">pagamento de fatura: use Cartões › Pagar fatura</span>'};
+ return head('Importar extrato')+`<div class="kpis"><div class="kpi"><span>Linhas no arquivo</span><b>${it.length}</b><i>${esc(I.name)} · ${I.fmt}</i></div><div class="kpi"><span>Novos</span><b class="pos">${cnt('novo')}</b><i>vão ser criados</i></div><div class="kpi"><span>Baixas</span><b>${cnt('baixa')}</b><i>pendentes que já saíram</i></div><div class="kpi"><span>Já lançados</span><b>${cnt('existe')+cnt('pag')+cnt('fat')}</b><i>ficam de fora${cnt('conferir')?` · ${cnt('conferir')} para conferir`:''}</i></div></div>
  <div class="acts" style="margin:14px 0"><button class="btn pri" data-act="imgo" ${sel.length?'':'disabled'}>Importar ${sel.length} marcado${sel.length===1?'':'s'}</button><button class="btn" data-act="iminv">Inverter sinais</button><button class="btn ghost" data-act="imx">Cancelar</button></div>
  <p class="lead0">Destino: <b>${esc(I.src[0]==='k'?'Cartão '+(K[+I.src.slice(1)]||{}).n:(A[+I.src.slice(1)]||{}).n)}</b>. Se despesas aparecerem como receitas, toque em “Inverter sinais”.</p>
  <div class="card0 imlist">${it.map(x=>`<div class="imr${x.on?'':' off'}"><input type="checkbox" data-imon="${x.j}" ${x.on?'checked':''} aria-label="Importar esta linha"><div class="imd"><b>${esc(x.n||'(sem descrição)')}</b><small>${dm(x.d)} · ${pill[x.st]}${x.m?' · '+esc(x.m.n||''):''}</small>${x.st==='novo'?`<select data-imcat="${x.j}" aria-label="Categoria">${S.meta.cats.filter(c=>c.t===x.t&&(c.on||c.id===x.c)&&!c.x).map(c=>`<option value="${c.id}"${c.id===x.c&&!x.s?' selected':''}>${esc(c.n)}</option>${c.s.filter(s=>s.on||s.id===x.s).map(s=>`<option value="${c.id}|${s.id}"${c.id===x.c&&s.id===x.s?' selected':''}>${esc(c.n)} › ${esc(s.n)}</option>`).join('')}`).join('')}</select>`:''}</div><div class="am ${x.t===1?'pos':''}">${x.t===1?'+':'−'}${R(x.a)}</div></div>`).join('')}</div>`;
@@ -1147,7 +1166,7 @@ function vImport(){
 function doImport(){
  const I=S.imp,src=I.src,isK=src[0]==='k',id=+src.slice(1),hoje=todayS(),add=[];
  for(const x of I.items.filter(x=>x.on)){
-  if(x.st==='baixa'&&x.m){add.push({...x.m,st:1,d:x.m.d||x.d});continue}
+  if((x.st==='baixa'||x.st==='conferir')&&x.m){if(x.m.st===2)add.push({...x.m,st:1});continue}
   if(x.st!=='novo'&&x.st!=='pag')continue;
   const t={i:x.iid,d:x.d,a:x.a,t:x.t,c:x.c,n:x.n,o:'importado de '+I.fmt};if(x.s)t.s=x.s;
   if(isK){t.k=id;t.p=K[id]&&K[id].pay;t.v=dueFor(id,x.d);t.st=t.v<=hoje?1:2}else{t.p=id;t.v=x.d;t.st=1}
@@ -1175,7 +1194,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
  if(a==='imgo'){doImport();return}
  if(a==='dupok'){S.meta.ign=[...new Set([...(S.meta.ign||[]),b.dataset.i,b.dataset.o])];saveMeta();render();toast('Marcado como não duplicado');return}
  if(a==='dupdel'){const t=S.tx.find(x=>String(x.i)===b.dataset.i);if(!t)return;commit([],[t.i]);toast('Lançamento excluído',()=>commit([t],[]));return}
- if(a==='fechar'||a==='reabrir'){S.meta.fech=S.meta.fech||{};if(a==='fechar'){const L=fechChecks(S.month);if(L.some(x=>!x.ok)&&!await confirmBox('Ainda há pendências neste mês. Fechar assim mesmo?','Fechar'))return;S.meta.fech[S.month]={at:todayS()}}else delete S.meta.fech[S.month];saveMeta();render();toast(a==='fechar'?'Mês fechado':'Mês reaberto');return}
+ if(a==='fechar'||a==='reabrir'){S.meta.fech=S.meta.fech||{};if(a==='fechar'){const L=fechChecks(S.month);if(L.some(x=>!x.ok)&&!await confirmBox('Ainda há pendências neste mês. Fechar assim mesmo?','Fechar'))return;const nw=nwAt(S.month);S.meta.fech[S.month]={at:todayS(),nw:Math.round(nw.nw),contas:Math.round(nw.dia+nw.res),inv:Math.round(nw.inv),cartoes:Math.round(nw.card)}}else delete S.meta.fech[S.month];saveMeta();render();toast(a==='fechar'?'Mês fechado':'Mês reaberto');return}
  if(a==='lancfixa'||a==='lancfixas'){const hoje=todayS(),ym=hoje.slice(0,7);const L=recurring().filter(x=>!x.cur.length&&(a==='lancfixas'||x.key===b.dataset.k));const add=[];
   for(const x of L){const r=x.ref;const day=r.k?+r.d.slice(8):x.dia;const d=ym+'-'+pad(Math.min(day,new Date(+ym.slice(0,4),+ym.slice(5),0).getDate()));
    const t={i:uid(),d,v:r.k?dueFor(r.k,d):d,a:Math.round(x.v*100)/100,t:x.t,c:r.c,n:x.n,st:2,p:r.p};if(r.s)t.s=r.s;if(r.k)t.k=r.k;if(r.g)t.g=r.g;add.push(t)}
@@ -1206,7 +1225,7 @@ document.addEventListener('click',async e=>{
  if(a==='chip'){const q=b.dataset.q;S.f.t=q==='1'||q==='2'?q:'';S.f.st=q==='p'?'2':q==='t'?'':'nx';if(q==='p')S.f.t='2';S.limit=250;render();return}
  if(a==='priv'){S.priv=!S.priv;try{localStorage.setItem('finpaulo-priv',S.priv?'1':'')}catch(err){}applyPrefs();render();return}
  if(a==='tema'){S.tema=b.dataset.k;try{localStorage.setItem('finpaulo-tema',S.tema)}catch(err){}applyPrefs();render();return}
- if(a==='livre'){const L=livre();sheet(`<h2>Livre para gastar</h2><p class="lead0">O quanto dá para gastar até ${dm(L.fim)} sem atrapalhar contas e metas.</p><div class="kv"><span>Saldo hoje nas contas do dia a dia</span><b>${R(L.saldo)}</b></div><div class="kv"><span>+ Receitas a entrar até ${dm(L.fim)}</span><b class="pos">${R(L.entra)}</b></div><div class="kv"><span>− Contas a pagar até ${dm(L.fim)}</span><b>${R(L.contas)}</b></div><div class="kv"><span>− Faturas que vencem até ${dm(L.fim)}</span><b>${R(L.fat)}</b></div><div class="kv"><span>− O que ainda falta guardar nas metas este mês</span><b>${R(L.metas)}</b></div>${L.mdet.map(x=>`<div class="kv" style="font-size:14px;padding-left:12px"><span class="mut">${esc(x.n)}: ${R0(x.need)} no mês, já guardou ${R0(x.feito)}</span><b class="mut">${R(x.f)}</b></div>`).join('')}<div class="kv" style="border-top:2px solid var(--line);padding-top:8px;margin-top:6px"><span><b>Livre para gastar</b></span><b>${R(L.v)}</b></div><p class="mut" style="font-size:14px">Dividido pelos ${L.dias} dias que faltam: ${R(L.dia)} por dia.</p><p class="mut" style="font-size:14px">Ficam de fora ${R(L.fora)} em reserva, investimentos e contas ligadas a metas: esse dinheiro já tem destino.</p><div class="acts"><button class="btn" data-x="c">Fechar</button></div>`,o=>o.querySelector('[data-x]').onclick=close);return}
+ if(a==='livre'){const L=livre();sheet(`<h2>Livre para gastar</h2><p class="lead0">O quanto dá para gastar até ${dm(L.fim)} sem atrapalhar contas e metas.</p><div class="kv"><span>Saldo hoje nas contas do dia a dia</span><b>${R(L.saldo)}</b></div><div class="kv"><span>+ Receitas previstas até ${dm(L.fim)} (ainda não entraram)</span><b class="pos">${R(L.entra)}</b></div><div class="kv"><span>− Contas a pagar até ${dm(L.fim)}</span><b>${R(L.contas)}</b></div><div class="kv"><span>− Faturas que vencem até ${dm(L.fim)}</span><b>${R(L.fat)}</b></div>${L.fixas?`<div class="kv"><span>− Contas fixas que ainda não foram lançadas</span><b>${R(L.fixas)}</b></div>`:''}<div class="kv"><span>− O que ainda falta guardar nas metas este mês</span><b>${R(L.metas)}</b></div>${L.mdet.map(x=>`<div class="kv" style="font-size:14px;padding-left:12px"><span class="mut">${esc(x.n)}: ${R0(x.need)} no mês, já guardou ${R0(x.feito)}</span><b class="mut">${R(x.f)}</b></div>`).join('')}<div class="kv" style="border-top:2px solid var(--line);padding-top:8px;margin-top:6px"><span><b>Livre para gastar</b></span><b>${R(L.v)}</b></div><p class="mut" style="font-size:14px">Dividido pelos ${L.dias} dias que faltam: ${R(L.dia)} por dia.</p><p class="mut" style="font-size:14px">Ficam de fora ${R(L.fora)} em reserva, investimentos e contas ligadas a metas: esse dinheiro já tem destino.</p><div class="acts"><button class="btn" data-x="c">Fechar</button></div>`,o=>o.querySelector('[data-x]').onclick=close);return}
  if(a==='rv'){const t=S.tx.find(x=>String(x.i)===b.dataset.i);if(!t)return;const k=b.dataset.k;if(k==='Pago'||k==='Recebido'){const prev={...t};commit([{...t,st:1}],[]);toast(k==='Pago'?'Marcado como pago':'Marcado como recebido',()=>commit([prev],[]))}else editTx(t.i);return}
  if(a==='revall'){const ts=reviewItems().filter(x=>x.act==='Pago').map(x=>x.t);if(!await confirmBox(`Marcar ${ts.length} contas vencidas como pagas? Somam ${R(sum(ts,t=>t.a))}.`,'Marcar como pagas'))return;const prev=ts.map(t=>({...t}));commit(ts.map(t=>({...t,st:1})),[]);toast('Contas marcadas como pagas',()=>commit(prev,[]));return}
  if(a==='ftag'){S.f={q:'',t:'',fr:'',src:'',c:'',st:'',all:true,g:b.dataset.g};location.hash='lancamentos';return}
