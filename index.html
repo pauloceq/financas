@@ -341,6 +341,7 @@ html.mob .toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 .imd{display:flex;flex-direction:column;gap:4px;min-width:0}.imd b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.imd small{color:var(--mut);font-size:13px}.imd select{min-height:34px;font-size:13.5px;max-width:320px}
 .imr .am{text-align:right;font:800 15px var(--H);color:var(--head);white-space:nowrap}.imr .am.pos{color:var(--pos)}
 .rec .rr .btn{margin-top:4px}
+.hchip{display:inline-block;margin-left:8px;font:700 11.5px var(--H);padding:3px 9px;border-radius:999px;background:rgba(247,148,29,.22);color:#ffd9a8;text-decoration:none;vertical-align:middle}.hchip.ok{background:rgba(79,209,148,.18);color:#bff0d6}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
@@ -480,7 +481,7 @@ const MENU=[
  ['Visão geral',[['inicio','Início','⌂'],['revisar','Revisar','✓'],['dicas','Dicas e alertas','!']]],
  ['Dia a dia',[['lancamentos','Lançamentos','≡'],['importar','Importar extrato','⇩'],['recorrentes','Contas fixas','↻'],['contas','Contas','$'],['cartoes','Cartões','▭']]],
  ['Planejamento',[['orcamento','Orçamento','%'],['metas','Metas','◎']]],
- ['Análises',[['analises','Resumo','▥'],['categorias','Por categoria','▤'],['frentes','Por frente','▦'],['comparativo','Comparativo','⇄'],['etiquetas','Por etiqueta','#'],['faturas','Faturas futuras','▭'],['fluxo','Fluxo de caixa','↗'],['calendario','Calendário','▦']]],
+ ['Análises',[['analises','Resumo','▥'],['categorias','Por categoria','▤'],['frentes','Por frente','▦'],['comparativo','Comparativo','⇄'],['etiquetas','Por etiqueta','#'],['faturas','Faturas futuras','▭'],['fluxo','Fluxo de caixa','↗'],['calendario','Calendário','▦'],['ano','Ano inteiro','▣'],['patrimonio','Patrimônio','◆']]],
  ['Ferramentas',[['consultor','Perguntar ao Claude','?'],['cadastros','Categorias','#'],['ajustes','Ajustes e backup','⚙']]]];
 const VIEWS=MENU.flatMap(g=>g[1]);
 const ANA=MENU[3][1];
@@ -506,7 +507,7 @@ function render(){
  navs();
  if(!S.meta){return}
  const v=S.view;const el=$('#main');
- const V={inicio:vInicio,dicas:vDicas,lancamentos:vLanc,contas:vContas,cartoes:vCartoes,orcamento:vOrc,metas:vMetas,analises:aResumo,categorias:aCat,frentes:aFrentes,comparativo:aComp,etiquetas:aTags,revisar:vRevisar,recorrentes:vRec,faturas:aFaturas,fluxo:aFluxo,calendario:aCal,consultor:vChat,importar:vImport,cadastros:vCadastros,ajustes:vAjustes,mais:vMais};
+ const V={inicio:vInicio,dicas:vDicas,lancamentos:vLanc,contas:vContas,cartoes:vCartoes,orcamento:vOrc,metas:vMetas,analises:aResumo,categorias:aCat,frentes:aFrentes,comparativo:aComp,etiquetas:aTags,revisar:vRevisar,recorrentes:vRec,faturas:aFaturas,fluxo:aFluxo,calendario:aCal,consultor:vChat,importar:vImport,ano:aAno,patrimonio:aPat,cadastros:vCadastros,ajustes:vAjustes,mais:vMais};
  el.innerHTML=(V[v]||vInicio)();
  drawCharts();
  {const tb=document.querySelector('.tabs a[aria-current]');if(tb)tb.scrollIntoView({block:'nearest',inline:'center'})}
@@ -571,7 +572,7 @@ function vInicio(){
  const alertas=L.filter(x=>x.lv==='alerta'||x.lv==='atencao').length;
  return head('Olá, Paulo',mnav())+`
  <section class="hero">
-  <div><p class="cap">Resultado de ${MESL[+ym.slice(5)-1]}</p><div class="big tnum ${res<0?'red':''}">${res<0?'−':''}${R0(Math.abs(res))}</div>
+  <div><p class="cap">Resultado de ${MESL[+ym.slice(5)-1]} ${(()=>{const n=reviewItems().length,F=(S.meta.fech||{})[ym];return F?'<a class="hchip ok" href="#revisar">✓ mês fechado</a>':n?`<a class="hchip" href="#revisar">${n} pendência${n>1?'s':''} para revisar</a>`:'<a class="hchip ok" href="#revisar">✓ números revisados</a>'})()}</p><div class="big tnum ${res<0?'red':''}">${res<0?'−':''}${R0(Math.abs(res))}</div>
   ${(()=>{const L=livre();return `<div class="free"><div><span>Livre para gastar até ${dm(L.fim)}</span><b class="${L.v<0?'neg':''}">${R0(L.v)}</b><i>${L.v>0?R0(L.dia)+' por dia':'já comprometido'}</i></div><div><span>Saldo nas contas</span><b>${R0(liquid())}</b><i>${R0(L.fora)} em reserva e metas</i></div><button class="btn sm ghostw" data-act="livre">Como calculo?</button></div>`})()}</div>
  </section>
  <div class="trio">
@@ -755,7 +756,8 @@ function aFluxo(){
  const hoje=todayS(),ids=new Set(S.meta.accs.filter(a=>a.on&&a.k!=='invest').map(a=>a.id));
  const nx=S.tx.filter(t=>t.st===2&&t.p!=null&&ids.has(t.p)&&t.v<=addD(hoje,30)).sort((a,b)=>a.v.localeCompare(b.v));
  const by={};for(const t of nx){const d=t.v<hoje?hoje:t.v;const k=t.k?'k'+t.k+d:'t'+t.i;(by[d]=by[d]||{});if(t.k){const z=by[d][k]||(by[d][k]={n:'Fatura '+(K[t.k]?K[t.k].n:''),a:0});z.a+=t.t===2?-t.a:t.a}else by[d][k]={n:t.n,a:t.t===1?t.a:-t.a}}
- return aHead('Fluxo de caixa')+`<section class="panel"><p class="lead">Saldo das contas daqui para a frente, somando receitas e contas pendentes e as faturas.</p><div class="fig sm" data-chart="flow"></div></section>
+ const proj=n=>{let b=liquid();for(const t of S.tx)if(t.st===2&&t.p!=null&&ids.has(t.p)&&t.v<=addD(hoje,n))b+=t.t===1?t.a:-t.a;return b};
+ return aHead('Fluxo de caixa')+`<div class="kpis" style="margin-bottom:14px">${[30,60,90].map(n=>{const v=proj(n);return `<div class="kpi"><span>Saldo em ${n} dias</span><b class="${v<0?'red':''}">${R0(v)}</b><i>${dm(addD(hoje,n))}, com o que já está lançado</i></div>`}).join('')}</div><section class="panel"><p class="lead">Saldo das contas daqui para a frente, somando receitas e contas pendentes e as faturas.</p><div class="fig sm" data-chart="flow"></div></section>
  <section class="sec panel"><h2>Próximos 30 dias</h2>${Object.keys(by).sort().map(d=>`<div class="day0"><b>${dLong(d)}</b>${Object.values(by[d]).map(x=>`<div class="kv"><span>${esc(x.n)}</span><b class="${x.a<0?'':'pos'}">${x.a<0?'−':'+'}${R(Math.abs(x.a))}</b></div>`).join('')}</div>`).join('')||'<p class="empty">Nada pendente nos próximos 30 dias.</p>'}</section>`;
 }
 function aCal(){
@@ -878,6 +880,9 @@ function ctx(){
   contas:S.meta.accs.map(a=>({conta:a.n,tipo:a.k,saldo:Math.round(S.bal[a.id])})),
   cartoes:S.meta.cards.filter(k=>k.on).map(k=>({cartao:k.n,limite:k.lim,faturas:Object.fromEntries(ms.slice(6).map(m=>[m,Math.round(sum(S.tx.filter(t=>t.k===k.id&&t.v.slice(0,7)===m),t=>t.t===2?t.a:-t.a))]))})),
   meses:ms.map(k=>({mes:k,receitas:Math.round(Mo(k).in),despesas:Math.round(Mo(k).out),frentes:Object.fromEntries(Object.entries(Mo(k).f).map(([f,x])=>[f,{entra:Math.round(x.in),sai:Math.round(x.out)}]))})),
+  gastos_por_frente_e_categoria:Object.fromEntries([ym,addM(ym,-1),addM(ym,-2)].map(k=>{const o={};for(const t of S.tx){if(mk(t)!==k||isX(t)||t.t!==2)continue;const f=frOf(t);(o[f]=o[f]||{})[catN(t)]=Math.round(((o[f]||{})[catN(t)]||0)+t.a)}return[k,o]})),
+  livre_para_gastar:(()=>{const L=livre();return{valor:Math.round(L.v),ate:L.fim,saldo_dia_a_dia:Math.round(L.saldo),reserva_e_metas_fora:Math.round(L.fora)}})(),
+  patrimonio_12_meses:Array.from({length:12},(_,i)=>{const k=addM(ym,i-11);return[k,Math.round(nwAt(k).nw)]}),
   categorias_mes_atual:catm(ym),categorias_mes_anterior:catm(addM(ym,-1)),categorias_2_meses_atras:catm(addM(ym,-2)),
   orcamento:Object.entries(S.meta.budgets).map(([k,l])=>{const[c,s]=k.split('|');return C[c]?{item:C[c].n+(s&&SB[s]?' › '+SB[s].n:''),limite:l,gasto_mes:Math.round(s?(Mo(ym).sub[k]||0):(Mo(ym).cat[c]||0))}:null}).filter(Boolean),
   metas:S.meta.goals.map(g=>{const p=goalProg(g);return{meta:g.n,tipo:g.t,alvo:g.alvo,periodo:g.ini+' a '+g.fim,feito:Math.round(p.feito)}}),
@@ -1012,6 +1017,44 @@ function editCard(id){
 const csvOf=list=>'Data;Vencimento;Descrição;Valor;Tipo;Categoria;Subcategoria;Frente;Conta/Cartão;Situação\n'+list.map(t=>[t.d,t.v,t.n,(t.t===1?t.a:-t.a).toFixed(2).replace('.',','),t.t===1?'Receita':'Despesa',catN(t),subN(t),frOf(t),srcN(t),t.st===1?'Pago':'Pendente'].map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(';')).join('\n');
 function dl(filename,data){const u=URL.createObjectURL(new Blob([data],{type:filename.endsWith('.json')?'application/json':'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
 
+
+
+/* ---------- patrimônio e ano inteiro ---------- */
+function nwAt(ym){
+ const E=ym+'-'+pad(new Date(+ym.slice(0,4),+ym.slice(5),0).getDate()),hoje=todayS(),fim=E>hoje?hoje:E;
+ const by={};for(const a of S.meta.accs)by[a.id]=0;
+ for(const t of S.tx){if(t.st===1&&t.p!=null&&by[t.p]!=null&&(t.k?t.v:t.v)<=fim&&!(t.k&&t.v>fim))by[t.p]+=t.t===1?t.a:-t.a}
+ let card=0;for(const t of S.tx)if(t.k&&t.d<=fim&&(t.v>fim||t.st===2))card+=t.t===2?t.a:-t.a;
+ const kind=k=>sum(S.meta.accs.filter(a=>a.k===k),a=>by[a.id]),inv=kind('invest'),res=kind('reserva'),dia=kind('corrente')+kind('beneficio');
+ return{dia,res,inv,card:Math.max(0,card),nw:dia+res+inv-Math.max(0,card)};
+}
+function aPat(){
+ const now=todayS().slice(0,7),ms=Array.from({length:13},(_,i)=>addM(now,i-12)),d=ms.map(k=>({k,...nwAt(k)})),a=d[12],b=d[0],c1=d[11];
+ return aHead('Patrimônio')+`<div class="kpis"><div class="kpi"><span>Patrimônio hoje</span><b>${R0(a.nw)}</b><i>contas + investimentos − cartões a pagar</i></div><div class="kpi"><span>Em 12 meses</span><b class="${a.nw>=b.nw?'pos':'red'}">${a.nw>=b.nw?'+':'−'}${R0(Math.abs(a.nw-b.nw))}</b><i>desde ${mL(b.k)}</i></div><div class="kpi"><span>No último mês</span><b class="${a.nw>=c1.nw?'pos':'red'}">${a.nw>=c1.nw?'+':'−'}${R0(Math.abs(a.nw-c1.nw))}</b><i>desde ${mL(c1.k)}</i></div></div>
+ <section class="sec panel"><h2>Evolução</h2><p class="lead">Saldo no fim de cada mês, calculado pelos lançamentos pagos. Cartões contam como dívida até a fatura vencer.</p><div class="fig" data-chart="nw"></div><div class="legend"><span><i style="background:var(--head)"></i>patrimônio</span><span><i style="background:var(--sky)"></i>reserva e investimentos</span></div></section>
+ <section class="sec panel"><h2>Mês a mês</h2><div class="scroll"><table><thead><tr><th>Mês</th><th class="n">Dia a dia</th><th class="n">Reserva</th><th class="n">Investido</th><th class="n">Cartões</th><th class="n">Patrimônio</th><th class="n">Variação</th></tr></thead><tbody>${d.slice(1).reverse().map((x,j,arr)=>{const pv=d[d.length-2-j];const v=x.nw-pv.nw;return `<tr><td>${mL(x.k)}</td><td class="n">${R0(x.dia)}</td><td class="n">${R0(x.res)}</td><td class="n">${R0(x.inv)}</td><td class="n">−${R0(x.card)}</td><td class="n"><b>${R0(x.nw)}</b></td><td class="n ${v>=0?'pos':'red'}">${v>=0?'+':'−'}${R0(Math.abs(v))}</td></tr>`}).join('')}</tbody></table></div>
+ <p class="mut" style="font-size:14px">Bens como imóvel e carro não entram. Para os números baterem com o banco, use “Ajustar saldo” em Contas.</p></section>`;
+}
+charts.nw=(el,W,H)=>{
+ const now=todayS().slice(0,7),ms=Array.from({length:13},(_,i)=>addM(now,i-12)),d=ms.map(k=>({k,...nwAt(k)}));
+ const mx=Math.max(1,...d.map(x=>x.nw),...d.map(x=>x.res+x.inv)),mn=Math.min(0,...d.map(x=>x.nw)),L=6,Rr=6,T=18,B=24,cw=(W-L-Rr)/12,x=j=>L+cw*j,y=v=>T+(mx-v)/((mx-mn)||1)*(H-T-B);
+ let s=`<line x1="${L}" x2="${W-Rr}" y1="${y(0)}" y2="${y(0)}" stroke="var(--mut)"/>`;
+ s+=`<path d="M${x(0)},${y(0)} ${d.map((p,j)=>'L'+x(j)+','+y(p.res+p.inv)).join(' ')} L${x(12)},${y(0)}Z" fill="var(--sky)" opacity=".22"/>`;
+ s+=`<polyline fill="none" stroke="var(--head)" stroke-width="2.5" points="${d.map((p,j)=>x(j)+','+y(p.nw)).join(' ')}"/>`+d.map((p,j)=>`<circle cx="${x(j)}" cy="${y(p.nw)}" r="${j===12?5:3}" fill="var(--head)"><title>${mL(p.k)}: ${R0(p.nw)}</title></circle>`).join('');
+ d.forEach((p,j)=>{if(W>=520||j%3===0)s+=`<text x="${x(j)}" y="${H-6}" text-anchor="${j===0?'start':j===12?'end':'middle'}">${MES[+p.k.slice(5)-1]}</text>`});
+ s+=`<text x="${W-Rr}" y="13" text-anchor="end" class="k">${R0(d[12].nw)}</text>`;return s;
+};
+function aAno(){
+ const y=S.month.slice(0,4),ms=Array.from({length:12},(_,i)=>y+'-'+pad(i+1)),now=todayS().slice(0,7),feitos=ms.filter(k=>k<=now&&S.M[k]),n=Math.max(1,feitos.length);
+ const ag=aggOf(ms,S.afr),res=ag.in-ag.out;
+ const exp=Object.entries(ag.cat).filter(([c])=>(!C[c]||C[c].t===2)&&ag.cat[c]>0).sort((a,b)=>b[1]-a[1]),tot=sum(exp,x=>x[1])||1,mx=Math.max(1,...exp.map(x=>x[1]));
+ const fr=FRENTES.map(f=>{let i=0,o=0;for(const k of ms){const z=Mo(k).f[f];if(z){i+=z.in;o+=z.out}}return{f,i,o}}).filter(x=>x.i||x.o);
+ return aHead('Ano inteiro',{fr:1})+`<p class="lead0">Para onde foi o dinheiro em ${y}${S.afr?' na frente '+esc(S.afr):''}. Use as setas do mês para trocar de ano.</p>
+ <div class="kpis"><div class="kpi"><span>Entrou</span><b class="pos">${R0(ag.in)}</b><i>${R0(ag.in/n)}/mês</i></div><div class="kpi"><span>Saiu</span><b>${R0(ag.out)}</b><i>${R0(ag.out/n)}/mês</i></div><div class="kpi"><span>Sobrou</span><b class="${res<0?'red':'pos'}">${R0(res)}</b><i>${ag.in?pct(res/ag.in)+' do que entrou':'—'}</i></div></div>
+ ${S.afr?'':`<section class="sec panel"><h2>Por frente</h2><div class="scroll"><table><thead><tr><th>Frente</th><th class="n">Entrou</th><th class="n">Saiu</th><th class="n">Resultado</th></tr></thead><tbody>${fr.map(x=>`<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${FR[x.f]};margin-right:8px"></i>${x.f}</td><td class="n">${R0(x.i)}</td><td class="n">${R0(x.o)}</td><td class="n ${x.i-x.o<0?'red':'pos'}">${R0(x.i-x.o)}</td></tr>`).join('')}</tbody></table></div></section>`}
+ <section class="sec panel"><h2>Para onde foi</h2><p class="lead">Despesas do ano por categoria, com a parte de cada uma no total e a média por mês.</p>${exp.map(([c,v])=>`<div class="hb"><button class="lab" data-act="fcat" data-c="${c}">${esc(C[c]?C[c].n:'Sem categoria')}</button><div class="trk"><div class="fill" style="width:${v/mx*100}%"></div></div><span class="val">${R0(v)} <small class="mut">${pct(v/tot)} · ${R0(v/n)}/mês</small></span></div>`).join('')||'<p class="empty">Sem despesas neste ano.</p>'}</section>
+ <section class="sec panel"><h2>Mês a mês</h2><div class="scroll"><table><thead><tr><th>Mês</th><th class="n">Entrou</th><th class="n">Saiu</th><th class="n">Sobrou</th></tr></thead><tbody>${ms.filter(k=>S.M[k]).map(k=>{const a=aggOf([k],S.afr);return `<tr><td>${mL(k)}</td><td class="n">${R0(a.in)}</td><td class="n">${R0(a.out)}</td><td class="n ${a.in-a.out<0?'red':'pos'}">${R0(a.in-a.out)}</td></tr>`}).join('')}</tbody></table></div></section>`;
+}
 
 /* ---------- revisar: ações rápidas e fechamento do mês ---------- */
 function rvActs(x){
