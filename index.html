@@ -557,7 +557,7 @@ function navs(){
  const isAna=ANA.some(a=>a[0]===S.view)&&S.view!=='faturas',main=['inicio','lancamentos'].includes(S.view);
  $('#nav2').innerHTML=b.map(([k,n,i])=>k==='+'?`<button class="plus" data-act="novo" aria-label="Novo lançamento"><span class="ic">+</span></button>`:`<a href="#${k}"${(S.view===k||(k==='analises'&&isAna)||(k==='mais'&&!isAna&&!main))?' aria-current="page"':''}><span class="ic">${i}</span>${n}</a>`).join('');
 }
-function route(){const h=location.hash.slice(1);S.view=[...VIEWS.map(v=>v[0]),'mais'].includes(h)?h:'inicio';S.sel.clear();render();$('#main').scrollTop=0}
+function route(){const h=location.hash.slice(1);S.view=[...VIEWS.map(v=>v[0]),'mais','widget-dados'].includes(h)?h:'inicio';S.sel.clear();render();$('#main').scrollTop=0}
 window.addEventListener('hashchange',route);
 
 function mnav(){return `<div class="mnav"><button class="ib" data-act="mes" data-n="-1" aria-label="Mês anterior">‹</button><b>${mLong(S.month)}</b><button class="ib" data-act="mes" data-n="1" aria-label="Próximo mês">›</button></div>`}
@@ -573,7 +573,7 @@ function render(){
  navs();
  if(!S.meta){return}
  const v=S.view;const el=$('#main');
- const V={inicio:vInicio,dicas:vDicas,lancamentos:vLanc,contas:vContas,cartoes:vCartoes,orcamento:vOrc,metas:vMetas,analises:aResumo,categorias:aCat,frentes:aFrentes,comparativo:aComp,etiquetas:aTags,revisar:vRevisar,recorrentes:vRec,faturas:aFaturas,fluxo:aFluxo,calendario:aCal,consultor:vChat,importar:vImport,ano:aAno,patrimonio:aPat,cadastros:vCadastros,ajustes:vAjustes,mais:vMais};
+ const V={inicio:vInicio,dicas:vDicas,lancamentos:vLanc,contas:vContas,cartoes:vCartoes,orcamento:vOrc,metas:vMetas,analises:aResumo,categorias:aCat,frentes:aFrentes,comparativo:aComp,etiquetas:aTags,revisar:vRevisar,recorrentes:vRec,faturas:aFaturas,fluxo:aFluxo,calendario:aCal,consultor:vChat,importar:vImport,'widget-dados':vWidgetDados,ano:aAno,patrimonio:aPat,cadastros:vCadastros,ajustes:vAjustes,mais:vMais};
  el.innerHTML=(V[v]||vInicio)();
  drawCharts();
  {const tb=document.querySelector('.tabs a[aria-current]');if(tb)tb.scrollIntoView({block:'nearest',inline:'center'})}
@@ -631,6 +631,16 @@ const tipsHtml=L=>`<div class="tips${L.length===1?' one':''}">${L.map(x=>`<artic
 
 /* ---------- Início ---------- */
 const QN=()=>document.documentElement.classList.contains('mob')?3:5;
+// resumo para o widget do celular (lido por uma tarefa agendada; não altera nada)
+function widgetData(){
+ const hoje=todayS(),ym=hoje.slice(0,7),L=livre(),m=Mo(ym),ini=addD(hoje,-30),ate=addD(hoje,21),U='https://pauloceq.github.io/financas/';
+ const nm=x=>{x=String(x||'').trim();if(x.length<=20)return x;const c=x.slice(0,21).lastIndexOf(' ');return (c>8?x.slice(0,c):x.slice(0,20)).trim()};
+ const it=S.tx.filter(t=>t.st===2&&!t.k&&!isX(t)&&t.v>=ini&&t.v<=ate).map(t=>({id:String(t.i).slice(0,16),n:nm(t.n||catN(t)),a:Math.round(t.a*100)/100,t:t.t,v:t.v,url:U+'#lancamentos'}));
+ for(const k of S.meta.cards.filter(k=>k.on)){const by={};for(const t of S.tx)if(t.k===k.id&&t.st===2&&t.v>=ini&&t.v<=ate)by[t.v]=(by[t.v]||0)+(t.t===2?t.a:-t.a);for(const v in by)if(by[v]>0)it.push({id:('f'+k.id+v.replace(/-/g,'')).slice(0,16),n:nm('Fatura '+k.n),a:Math.round(by[v]*100)/100,t:2,v,url:U+'#cartoes'})}
+ it.sort((a,b)=>a.v.localeCompare(b.v));
+ return{at:new Date().toISOString(),livre:{v:Math.round(L.v),fim:L.fim},saldo:Math.round(liquid()),falta:Math.round(sum(S.tx.filter(t=>mk(t)===ym&&t.st===2&&!isX(t)&&t.t===2),t=>t.a)),resultado:Math.round(m.in-m.out),itens:it.slice(0,30)};
+}
+function vWidgetDados(){const j=JSON.stringify(widgetData());document.title='Finanças · dados';return head('Dados do widget')+`<p class="lead0">Resumo que o widget do celular usa. Nada aqui altera o app.</p><pre id="wdata" style="white-space:pre-wrap;word-break:break-all;font-size:12px;background:var(--surf);border:1px solid var(--line);border-radius:12px;padding:12px">${esc(j)}</pre>`}
 function workQueue(){
  const hoje=todayS(),ym=hoje.slice(0,7),Q=[];
  const od=S.tx.filter(t=>t.st===2&&!t.k&&t.v<hoje&&!isX(t)&&t.t===2).sort((a,b)=>a.v.localeCompare(b.v));
