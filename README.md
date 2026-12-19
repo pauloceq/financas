@@ -1,6 +1,6 @@
 # Finanças do Paulo
 
-App de controle financeiro pessoal: lançamentos, contas e cartões, orçamento, metas, análises e dicas automáticas. Funciona no navegador e pode ser instalado no celular como aplicativo.
+App de controle financeiro pessoal: lançamentos, importação de extrato (OFX/CSV) com conciliação, contas e cartões, contas fixas, orçamento, metas, fechamento do mês, patrimônio, visão do ano, fluxo de caixa de 90 dias, análises e dicas automáticas. Funciona no navegador e pode ser instalado no celular como aplicativo.
 
 - **Site:** https://pauloceq.github.io/financas/
 - **Dados:** ficam no Supabase, nas tabelas `fin_meta` e `fin_tx`, e cada conta só enxerga os próprios dados (RLS). Nenhum dado financeiro fica neste repositório.

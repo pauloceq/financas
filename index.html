@@ -421,7 +421,7 @@ const toRow=t=>{const r={};for(const k of COLS)r[k]=t[k]===undefined?null:t[k];r
 const fromRow=r=>{const t={};for(const k of COLS)if(r[k]!==null&&r[k]!==undefined)t[k]=r[k];t.a=+t.a;t.t=+t.t;t.st=+t.st;for(const k of ['c','s','p','k'])if(t[k]!=null)t[k]=+t[k];return t};
 let saveT=0,Q=[],flushing=false;
 try{Q=JSON.parse(localStorage.getItem('finpaulo-fila')||'[]')}catch(e){Q=[]}
-function cacheLocal(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem('finpaulo',JSON.stringify({meta:S.meta,tx:S.tx,uid:user&&user.id}))}catch(e){}},400)}
+function cacheLocal(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem('finpaulo',JSON.stringify({meta:S.meta,tx:S.tx,uid:user&&user.id,metaAt:S.metaAt||null,meta0:S.meta0||null}))}catch(e){}},400)}
 function saveQ(){try{localStorage.setItem('finpaulo-fila',JSON.stringify(Q))}catch(e){}}
 function enqueue(op){
  if(op.type==='meta')Q=Q.filter(x=>x.type!=='meta');
@@ -437,7 +437,7 @@ async function flush(){
    else if(op.type==='meta'){
     // outro aparelho gravou depois da nossa última leitura? junta as duas versões em vez de sobrescrever
     const cur=await sb.from('fin_meta').select('data,updated_at').eq('user_id',user.id).maybeSingle();if(cur.error)throw cur.error;
-    if(cur.data&&S.metaAt&&cur.data.updated_at&&Date.parse(cur.data.updated_at)>Date.parse(S.metaAt)&&S.meta0){S.meta=merge3(S.meta0,S.meta,cur.data.data);rebuild();render();toast('Juntei suas mudanças com as do outro aparelho')}
+    if(cur.data&&S.metaAt&&cur.data.updated_at&&Date.parse(cur.data.updated_at)!==Date.parse(S.metaAt)&&S.meta0){S.meta=merge3(S.meta0,S.meta,cur.data.data);rebuild();render();toast('Juntei suas mudanças com as do outro aparelho')}
     const at=new Date().toISOString();
     if(cur.data&&cur.data.updated_at){r=await sb.from('fin_meta').update({data:S.meta,updated_at:at}).eq('user_id',user.id).eq('updated_at',cur.data.updated_at).select('updated_at');if(r.error)throw r.error;if(!r.data||!r.data.length){if((op.try=(op.try||0)+1)<4)continue}}   // outro aparelho gravou no meio: lê, junta e tenta de novo
     else{r=await sb.from('fin_meta').upsert({user_id:user.id,data:S.meta,updated_at:at});if(r.error)throw r.error}
@@ -473,6 +473,7 @@ function commit(add,removeIds){
  const addIds=new Set(add.map(t=>String(t.i)));
  const rmOnly=(removeIds||[]).map(String).filter(x=>!addIds.has(x));
  const rm=new Set([...rmOnly,...addIds]);
+ {const F=S.meta&&S.meta.fech||{},old=S.tx.filter(t=>rm.has(String(t.i))),ms=[...new Set([...add,...old].map(mk))].filter(k=>F[k]);if(ms.length)setTimeout(()=>toast(`Atenção: ${ms.map(mL).join(', ')} já estava fechado. Os números daquele mês mudaram.`),1800)}
  S.tx=S.tx.filter(t=>!rm.has(String(t.i))).concat(add);
  rebuild();render();cacheLocal();
  if(add.length)enqueue({type:'up',rows:add.map(toRow)});
@@ -1225,7 +1226,7 @@ document.addEventListener('click',async e=>{
  if(a==='chip'){const q=b.dataset.q;S.f.t=q==='1'||q==='2'?q:'';S.f.st=q==='p'?'2':q==='t'?'':'nx';if(q==='p')S.f.t='2';S.limit=250;render();return}
  if(a==='priv'){S.priv=!S.priv;try{localStorage.setItem('finpaulo-priv',S.priv?'1':'')}catch(err){}applyPrefs();render();return}
  if(a==='tema'){S.tema=b.dataset.k;try{localStorage.setItem('finpaulo-tema',S.tema)}catch(err){}applyPrefs();render();return}
- if(a==='livre'){const L=livre();sheet(`<h2>Livre para gastar</h2><p class="lead0">O quanto dá para gastar até ${dm(L.fim)} sem atrapalhar contas e metas.</p><div class="kv"><span>Saldo hoje nas contas do dia a dia</span><b>${R(L.saldo)}</b></div><div class="kv"><span>+ Receitas previstas até ${dm(L.fim)} (ainda não entraram)</span><b class="pos">${R(L.entra)}</b></div><div class="kv"><span>− Contas a pagar até ${dm(L.fim)}</span><b>${R(L.contas)}</b></div><div class="kv"><span>− Faturas que vencem até ${dm(L.fim)}</span><b>${R(L.fat)}</b></div>${L.fixas?`<div class="kv"><span>− Contas fixas que ainda não foram lançadas</span><b>${R(L.fixas)}</b></div>`:''}<div class="kv"><span>− O que ainda falta guardar nas metas este mês</span><b>${R(L.metas)}</b></div>${L.mdet.map(x=>`<div class="kv" style="font-size:14px;padding-left:12px"><span class="mut">${esc(x.n)}: ${R0(x.need)} no mês, já guardou ${R0(x.feito)}</span><b class="mut">${R(x.f)}</b></div>`).join('')}<div class="kv" style="border-top:2px solid var(--line);padding-top:8px;margin-top:6px"><span><b>Livre para gastar</b></span><b>${R(L.v)}</b></div><p class="mut" style="font-size:14px">Dividido pelos ${L.dias} dias que faltam: ${R(L.dia)} por dia.</p><p class="mut" style="font-size:14px">Ficam de fora ${R(L.fora)} em reserva, investimentos e contas ligadas a metas: esse dinheiro já tem destino.</p><div class="acts"><button class="btn" data-x="c">Fechar</button></div>`,o=>o.querySelector('[data-x]').onclick=close);return}
+ if(a==='livre'){const L=livre();sheet(`<h2>Livre para gastar</h2><p class="lead0">O quanto dá para gastar até ${dm(L.fim)} sem atrapalhar contas e metas. Vale para todas as frentes que usam as contas do dia a dia (Pessoal, Loja, Fisk e Família).</p><div class="kv"><span>Saldo hoje nas contas do dia a dia</span><b>${R(L.saldo)}</b></div><div class="kv"><span>+ Receitas previstas até ${dm(L.fim)} (ainda não entraram)</span><b class="pos">${R(L.entra)}</b></div><div class="kv"><span>− Contas a pagar até ${dm(L.fim)}</span><b>${R(L.contas)}</b></div><div class="kv"><span>− Faturas que vencem até ${dm(L.fim)}</span><b>${R(L.fat)}</b></div>${L.fixas?`<div class="kv"><span>− Contas fixas que ainda não foram lançadas</span><b>${R(L.fixas)}</b></div>`:''}<div class="kv"><span>− O que ainda falta guardar nas metas este mês</span><b>${R(L.metas)}</b></div>${L.mdet.map(x=>`<div class="kv" style="font-size:14px;padding-left:12px"><span class="mut">${esc(x.n)}: ${R0(x.need)} no mês, já guardou ${R0(x.feito)}</span><b class="mut">${R(x.f)}</b></div>`).join('')}<div class="kv" style="border-top:2px solid var(--line);padding-top:8px;margin-top:6px"><span><b>Livre para gastar</b></span><b>${R(L.v)}</b></div><p class="mut" style="font-size:14px">Dividido pelos ${L.dias} dias que faltam: ${R(L.dia)} por dia.</p><p class="mut" style="font-size:14px">Ficam de fora ${R(L.fora)} em reserva, investimentos e contas ligadas a metas: esse dinheiro já tem destino.</p><div class="acts"><button class="btn" data-x="c">Fechar</button></div>`,o=>o.querySelector('[data-x]').onclick=close);return}
  if(a==='rv'){const t=S.tx.find(x=>String(x.i)===b.dataset.i);if(!t)return;const k=b.dataset.k;if(k==='Pago'||k==='Recebido'){const prev={...t};commit([{...t,st:1}],[]);toast(k==='Pago'?'Marcado como pago':'Marcado como recebido',()=>commit([prev],[]))}else editTx(t.i);return}
  if(a==='revall'){const ts=reviewItems().filter(x=>x.act==='Pago').map(x=>x.t);if(!await confirmBox(`Marcar ${ts.length} contas vencidas como pagas? Somam ${R(sum(ts,t=>t.a))}.`,'Marcar como pagas'))return;const prev=ts.map(t=>({...t}));commit(ts.map(t=>({...t,st:1})),[]);toast('Contas marcadas como pagas',()=>commit(prev,[]));return}
  if(a==='ftag'){S.f={q:'',t:'',fr:'',src:'',c:'',st:'',all:true,g:b.dataset.g};location.hash='lancamentos';return}
@@ -1367,7 +1368,7 @@ async function load(){
  const all=[];for(let from=0;;from+=1000){const r=await sb.from('fin_tx').select(COLS.join(',')).eq('user_id',user.id).order('i').range(from,from+999);if(r.error){S.status='Não consegui ler os lançamentos: '+r.error.message;render();return}all.push(...r.data);if(r.data.length<1000)break}
  S.meta=m.data.data;S.metaAt=m.data.updated_at||null;S.meta0=JSON.parse(JSON.stringify(S.meta));S.tx=all.map(fromRow);S.status='';lastLoad=Date.now();rebuild();cacheLocal();render();
 }
-function fromCache(){try{const c=JSON.parse(localStorage.getItem('finpaulo')||'null');if(c&&c.meta&&c.tx&&(!user||c.uid===user.id)){S.meta=c.meta;S.tx=c.tx;rebuild();return true}}catch(e){}return false}
+function fromCache(){try{const c=JSON.parse(localStorage.getItem('finpaulo')||'null');if(c&&c.meta&&c.tx&&(!user||c.uid===user.id)){S.meta=c.meta;S.tx=c.tx;S.metaAt=c.metaAt||null;S.meta0=c.meta0||null;rebuild();return true}}catch(e){}return false}
 async function start(){
  const w=$('#who');if(w)w.innerHTML=`${esc(user.email||'')}<br><button data-act="sair">Sair</button>`;
  if(fromCache())route();
